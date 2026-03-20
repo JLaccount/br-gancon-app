@@ -1,0 +1,167 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import jsPDF from "jspdf";
+
+export default function BottlingUltraPro() {
+  const [cuves, setCuves] = useState([]);
+  const [historique, setHistorique] = useState([]);
+
+  const [form, setForm] = useState({
+    nom: "",
+    volume: 0,
+    millesime: "",
+    cepage: "",
+    degre: "",
+  });
+
+  const [format, setFormat] = useState(0.75);
+  const [perte, setPerte] = useState(2);
+  const [cadence, setCadence] = useState(800);
+
+  // 🔹 Chargement historique depuis stockage local
+  useEffect(() => {
+    const data = localStorage.getItem("historique_bouteille");
+    if (data) setHistorique(JSON.parse(data));
+  }, []);
+
+  // 🔹 Sauvegarde automatique
+  useEffect(() => {
+    localStorage.setItem("historique_bouteille", JSON.stringify(historique));
+  }, [historique]);
+
+  const ajouterCuve = () => {
+    if (!form.nom || form.volume <= 0) return;
+    setCuves([...cuves, form]);
+    setForm({ nom: "", volume: 0, millesime: "", cepage: "", degre: "" });
+  };
+
+  const calculs = cuves.map((c) => {
+    const volumeNet = c.volume * (1 - perte / 100);
+    const bouteilles = Math.floor(volumeNet / format);
+    const cartons6 = Math.ceil(bouteilles / 6);
+    const cartons12 = Math.ceil(bouteilles / 12);
+    const heures = bouteilles / cadence;
+
+    return { ...c, volumeNet, bouteilles, cartons6, cartons12, heures };
+  });
+
+  const total = calculs.reduce(
+    (acc, c) => {
+      acc.bouteilles += c.bouteilles;
+      acc.heures += c.heures;
+      return acc;
+    },
+    { bouteilles: 0, heures: 0 }
+  );
+
+  // 📄 PDF PRO
+  const exporterPDF = () => {
+    const doc = new jsPDF();
+
+    doc.setFontSize(16);
+    doc.text("Fiche de mise en bouteille", 10, 10);
+
+    let y = 20;
+
+    calculs.forEach((c) => {
+      doc.setFontSize(12);
+      doc.text(`${c.nom} (${c.millesime})`, 10, y);
+      y += 6;
+      doc.text(`Bouteilles: ${c.bouteilles}`, 10, y);
+      y += 6;
+      doc.text(`Cartons 6: ${c.cartons6} | Cartons 12: ${c.cartons12}`, 10, y);
+      y += 6;
+      doc.text(`Temps: ${c.heures.toFixed(2)} h`, 10, y);
+      y += 10;
+    });
+
+    doc.setFontSize(14);
+    doc.text(`TOTAL: ${total.bouteilles} bouteilles`, 10, y);
+
+    doc.save("fiche_mise_bouteille.pdf");
+  };
+
+  const sauvegarderCampagne = () => {
+    const nouvelle = {
+      date: new Date().toLocaleDateString(),
+      cuves: calculs,
+      total,
+    };
+    setHistorique([nouvelle, ...historique]);
+  };
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto grid gap-6">
+      <h1 className="text-3xl font-bold">Logiciel de mise en bouteille</h1>
+
+      <Card>
+        <CardContent className="p-4 grid gap-3">
+          <h2 className="text-xl font-semibold">Fiche vin / cuve</h2>
+
+          <Input placeholder="Nom" value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} />
+          <Input type="number" placeholder="Volume (L)" value={form.volume} onChange={(e) => setForm({ ...form, volume: parseFloat(e.target.value) })} />
+          <Input placeholder="Millésime" value={form.millesime} onChange={(e) => setForm({ ...form, millesime: e.target.value })} />
+          <Input placeholder="Cépage" value={form.cepage} onChange={(e) => setForm({ ...form, cepage: e.target.value })} />
+          <Input placeholder="Degré alcoolique" value={form.degre} onChange={(e) => setForm({ ...form, degre: e.target.value })} />
+
+          <Button onClick={ajouterCuve}>Ajouter la cuve</Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 grid gap-3">
+          <h2 className="text-xl font-semibold">Paramètres</h2>
+
+          <label>Format bouteille</label>
+          <select className="p-2 border" value={format} onChange={(e) => setFormat(parseFloat(e.target.value))}>
+            <option value={0.75}>75 cl</option>
+            <option value={1.5}>Magnum</option>
+          </select>
+
+          <label>Perte (%)</label>
+          <Input type="number" value={perte} onChange={(e) => setPerte(parseFloat(e.target.value))} />
+
+          <label>Cadence (b/h)</label>
+          <Input type="number" value={cadence} onChange={(e) => setCadence(parseInt(e.target.value))} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 grid gap-4">
+          <h2 className="text-xl font-semibold">Résultats</h2>
+
+          {calculs.map((c, i) => (
+            <div key={i} className="border p-4 rounded-xl">
+              <div className="font-bold">{c.nom} ({c.millesime})</div>
+              <div>Bouteilles : {c.bouteilles}</div>
+              <div>Cartons 6 : {c.cartons6}</div>
+              <div>Cartons 12 : {c.cartons12}</div>
+              <div>Temps : {c.heures.toFixed(2)} h</div>
+            </div>
+          ))}
+
+          <div className="font-bold">TOTAL : {total.bouteilles} bouteilles</div>
+
+          <Button onClick={exporterPDF}>Exporter PDF pro</Button>
+          <Button onClick={sauvegarderCampagne}>Sauvegarder campagne</Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 grid gap-3">
+          <h2 className="text-xl font-semibold">Historique des campagnes</h2>
+
+          {historique.map((h, i) => (
+            <div key={i} className="border p-3 rounded">
+              <div className="font-bold">{h.date}</div>
+              <div>{h.total.bouteilles} bouteilles</div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
